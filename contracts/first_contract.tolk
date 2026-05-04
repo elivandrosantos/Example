@@ -1,0 +1,51 @@
+type AllowedMessage = IncreaseCounter | ResetCounter;
+
+struct(0x7e8764ef) IncreaseCounter {
+    increaseBy: uint32
+}
+
+struct(0x3a752f06) ResetCounter {}
+
+struct Storage {
+    counter: uint64;
+}
+
+fun Storage.load() {
+    return Storage.fromCell(contract.getData())
+}
+
+fun Storage.save(self) {
+    contract.setData(self.toCell())
+}
+
+get fun currentCounter(): int {
+    val storage = lazy Storage.load();
+    return storage.counter;
+}
+
+fun onInternalMessage(in: InMessage) {
+    // use `lazy` to defer parsing until fields are accessed
+    val msg = lazy AllowedMessage.fromSlice(in.body);
+
+    // matching the union to determine body structure
+    match (msg) {
+        IncreaseCounter => {
+            // load contract storage lazily (efficient for large or partial reads/updates)
+            var storage = lazy Storage.load();
+            storage.counter += msg.increaseBy;
+            storage.save();
+    }
+
+        ResetCounter => {
+            var storage = lazy Storage.load();
+            storage.counter = 0;
+            storage.save();
+        }
+
+        // this match branch would be executed if the message body does not match IncreaseCounter or ResetCounter structures
+        else => {
+            // reject user message (throw) if body is not empty
+            assert(in.body.isEmpty()) throw 0xFFFF
+        }
+    }
+}
